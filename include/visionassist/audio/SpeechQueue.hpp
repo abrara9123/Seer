@@ -1,5 +1,6 @@
 #pragma once
 #include <cerrno>
+#include <chrono>
 #include <condition_variable>
 #include <csignal>
 #include <deque>
@@ -19,12 +20,14 @@ class SpeechQueue {
     SpeechQueue();
     ~SpeechQueue();
     void speak(std::string text, std::string voice, int rate);
+    void speakAutomatically(std::string text, std::string voice, int rate);
 
   private:
     struct Request {
         std::string text;
         std::string voice;
         std::string rate;
+        bool automatic = false;
     };
     void run();
     std::mutex mutex_;
@@ -32,5 +35,6 @@ class SpeechQueue {
     std::deque<Request> pending_;
     bool stopped_ = false;
     pid_t child_ = -1;
+    std::chrono::steady_clock::time_point lastSpeechEnded_{};
     std::thread worker_;
 };

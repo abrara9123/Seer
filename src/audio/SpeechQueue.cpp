@@ -1,4 +1,5 @@
 #include "visionassist/audio/SpeechQueue.hpp"
+#include <algorithm>
 #include <cerrno>
 #include <csignal>
 #include <spawn.h>
@@ -22,9 +23,22 @@ SpeechQueue::~SpeechQueue() {
 void SpeechQueue::speak(std::string text, std::string voice, int rate) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!stopped_ && !text.empty()) {
+        pending_.erase(std::remove_if(pending_.begin(), pending_.end(),
+                                      [](const Request &request) { return request.automatic; }),
+                       pending_.end());
         pending_.push_back({std::move(text), std::move(voice), std::to_string(rate)});
         ready_.notify_one();
     }
+}
+
+void SpeechQueue::speakAutomatically(std::string text, std::string voice, int rate) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    constexpr auto quietTime = std::chrono::seconds(5);
+    if (stopped_ || text.empty() || child_ > 0 || !pending_.empty() ||
+        std::chrono::steady_clock::now() - lastSpeechEnded_ < quietTime)
+        return;
+    pending_.push_back({std::move(text), std::move(voice), std::to_string(rate), true});
+    ready_.notify_one();
 }
 
 void SpeechQueue::run() {
@@ -53,5 +67,6 @@ void SpeechQueue::run() {
         }
         std::lock_guard<std::mutex> lock(mutex_);
         child_ = -1;
+        lastSpeechEnded_ = std::chrono::steady_clock::now();
     }
 }

@@ -8,17 +8,23 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_DIRS = ("src", "include", "python", "tests", "tools", "assets", "models",
-               "config", "docs", "requirements")
+               "config", "docs", "requirements", "ios")
 PUBLIC_FILES = ("README.md", "CMakeLists.txt", ".gitignore", ".clang-format")
-SOURCE_SUFFIXES = {".cpp", ".hpp", ".mm", ".py", ".txt", ".conf", ".md", ".json", ".names"}
+SOURCE_SUFFIXES = {".cpp", ".hpp", ".mm", ".py", ".txt", ".conf", ".md", ".json", ".names",
+                   ".swift", ".pbxproj", ".xcworkspacedata"}
+
+
+def is_public_source(path):
+    return (path.is_file() and path.suffix in SOURCE_SUFFIXES
+            and not {"__pycache__", "xcuserdata", "DerivedData"}.intersection(path.parts)
+            and not any(part.endswith(".mlpackage") for part in path.parts))
 
 
 def public_files():
     paths = [ROOT / name for name in PUBLIC_FILES]
     for directory in PUBLIC_DIRS:
         paths.extend(path for path in (ROOT / directory).rglob("*")
-                     if path.is_file() and path.suffix in SOURCE_SUFFIXES
-                     and "__pycache__" not in path.parts)
+                     if is_public_source(path))
     for path in paths:
         if path.is_symlink() or not path.resolve().is_relative_to(ROOT):
             raise RuntimeError(f"Unexpected public-source link: {path.name}")

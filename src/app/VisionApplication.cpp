@@ -9,6 +9,7 @@
 #include "visionassist/runtime/SpecialistWorker.hpp"
 #include "visionassist/audio/SpeechQueue.hpp"
 #include "visionassist/text/TextReader.hpp"
+#include <algorithm>
 #include <iostream>
 #include <opencv2/opencv.hpp>
 
@@ -52,10 +53,9 @@ int VisionApplication::run() {
     camera.set(cv::CAP_PROP_FRAME_WIDTH, 640);
     camera.set(cv::CAP_PROP_FRAME_HEIGHT, 480);
     camera.set(cv::CAP_PROP_FPS, config_.targetFps);
-    speech.speak("Vision Assist active. Objects are checked automatically. Press R to read text, D "
-                 "for a depth estimate, or Spacebar for ChatGPT.",
-                 config_.voice, config_.speechRate);
     bool showMask = config_.showChangeMask, showDepth = false, depthRequested = false;
+    bool textPending = false;
+    bool hasInitialScene = false;
     bool depthWindowCreated = false;
     auto lastReadRequest = std::chrono::steady_clock::time_point{};
     auto lastDepthRequest = std::chrono::steady_clock::time_point{};
@@ -93,16 +93,16 @@ int VisionApplication::run() {
                         !config_.ignoredClasses.count(object.label))
                         audible.push_back(object);
                 }
-                std::string changes;
-                for (const auto &event : presence.updateEvents(audible, scene.change)) {
-                    if (!changes.empty())
-                        changes += ". ";
-                    changes += event.speech();
+                const auto events = presence.updateEvents(audible, scene.change);
+                if (hasInitialScene && !depthRequested && !textPending && !chatgpt.isBusy()) {
+                    const auto entered = std::find_if(events.begin(), events.end(), [](const auto &event) {
+                        return event.kind == PresenceTracker::Kind::Entered;
+                    });
+                    if (entered != events.end())
+                        speech.speakAutomatically(entered->speech(), config_.voice,
+                                                  std::min(config_.speechRate, 165));
                 }
-                if (!changes.empty()) {
-                    std::cout << "[OBJECT CHANGE]: " << changes << "\n";
-                    say(changes);
-                }
+                hasInitialScene = true;
                 // Share the same immutable snapshot and scene ID: depth scores
                 // are never fused with boxes from a different camera frame.
                 if (depthReady)
@@ -113,6 +113,7 @@ int VisionApplication::run() {
         const auto reading = specialists.textResult();
         if (reading.sequence != consumedText) {
             consumedText = reading.sequence;
+            textPending = false;
             say(reading.error.empty() ? TextReader::spokenText(reading.lines)
                                       : "Local text reading failed. Please try again.");
             if (reading.error.empty())
@@ -120,10 +121,13 @@ int VisionApplication::run() {
         }
         const auto depthScene = specialists.depthResult();
         const bool freshDepth = depthScene.isFreshFor(scene.sequence);
-        if (depthRequested && freshDepth) {
+        const auto speakDepth = [&] {
             say(depthScene.error.empty()
                     ? describeRelativeDepth(depthScene.source.objects, depthScene.depth)
                     : depthScene.error);
+        };
+        if (depthRequested && freshDepth) {
+            speakDepth();
             depthRequested = false;
         }
         if (std::chrono::steady_clock::now() - bannerAt > std::chrono::seconds(3))
@@ -160,6 +164,7 @@ int VisionApplication::run() {
             const auto now = std::chrono::steady_clock::now();
             if (now - lastReadRequest >= std::chrono::seconds(2)) {
                 if (specialists.requestText(frame)) {
+                    textPending = true;
                     lastReadRequest = now;
                     notify("Reading text locally...");
                 } else
@@ -175,9 +180,7 @@ int VisionApplication::run() {
             if (!depthReady)
                 say("The local depth model is unavailable.");
             else if (freshDepth)
-                say(depthScene.error.empty()
-                        ? describeRelativeDepth(depthScene.source.objects, depthScene.depth)
-                        : depthScene.error);
+                speakDepth();
             else {
                 depthRequested = true;
                 notify("Waiting for a fresh depth estimate...");

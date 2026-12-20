@@ -74,7 +74,7 @@ paths resolve from the repository root. C++ does not hold API credentials.
 
 ## Models and model tools
 
-The active detector is YOLO26n Objects365 at 640 pixels. Depth uses YOLO26n-depth
+The active detector is YOLO26l Objects365 at 640 pixels. Depth uses YOLO26n-depth
 at 512 pixels. Runtime exports and provenance live in `models/`; binary weights
 are excluded from Git. `tools/models/` prepares and validates them using its own
 `.model-tools` environment. The app does not launch Python for local inference.

@@ -16,6 +16,7 @@ class ChatGPTClient {
     ~ChatGPTClient();
     bool analyze(const cv::Mat &image);
     bool signIn();
+    bool isBusy() const { return busy_.load(); }
 
   private:
     void run(bool login);

@@ -5,7 +5,6 @@ model=models/objects365_detector.onnx
 labels=models/objects365.names
 detection_interval_ms=1000
 confidence=0.45
-ignore=person
 voice=Samantha
 rate=210
 input_size=640
